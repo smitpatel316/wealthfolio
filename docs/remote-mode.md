@@ -1,0 +1,126 @@
+# Remote Mode (prototype)
+
+Remote Mode runs the **web build of the frontend inside the Tauri shell**
+(mobile app) and points it at a self-hosted Wealthfolio server, so the phone
+app sees the same data as the server. It is the smallest shippable version of
+the design in the linked issue: no local SQLite, no local profiles, no
+device-sync enrollment — every read/write goes to the server DB over
+`/api/v1`, exactly like the PWA.
+
+This is **not** PR #1399. #1399 redirected the Wealthfolio Connect client
+(`api.wealthfolio.app`, Supabase JWT, `/sync/brokerage/*`) at a self-hosted
+server, which does not implement those endpoints and uses different auth.
+Remote Mode reuses the web adapter instead and never touches Connect auth.
+
+## How it is built
+
+```sh
+# 1. Web frontend (BUILD_TARGET=web), output to dist/
+pnpm --filter frontend build
+
+# 2. Tauri shell around that dist/ — WITHOUT the normal beforeBuildCommand,
+#    which would rebuild the frontend with BUILD_TARGET=tauri and overwrite it.
+pnpm tauri build --config apps/tauri/tauri.remote.conf.json
+```
+
+Notes:
+
+- `pnpm --filter frontend build:tauri` always builds with
+  `BUILD_TARGET=tauri` (the script hardcodes it), so it cannot produce this
+  bundle. `pnpm build:tauri` with `BUILD_TARGET=web` in the environment does
+  not work either — `cross-env BUILD_TARGET=tauri` inside the script wins.
+- `apps/tauri/tauri.remote.conf.json` only clears
+  `build.beforeBuildCommand`; everything else merges from
+  `tauri.conf.json` (the same `--config` merge the dev config already
+  uses). Whether an empty `beforeBuildCommand` fully disables the hook
+  must be confirmed on a real `tauri build` run — it was not verifiable in
+  this environment, and the fallback is to build the Tauri shell from a
+  checkout where `beforeBuildCommand` is temporarily removed.
+- The mobile shell is the target (Android/iOS). A desktop Tauri shell with
+  this bundle also works, but the gate only needs the phone case.
+
+## What Tauri provides
+
+- **Secure storage.** The mode choice and server origin are stored in the OS
+  keychain / credential manager / Android keystore via three new commands
+  (`get/set/clear_remote_mode_config`, `apps/tauri/src/commands/remote_mode.rs`)
+  backed by the existing `SecretStore` (`crates/core/src/secrets/mod.rs`,
+  key `remote_mode_config_v1`). It is app-level, not profile-scoped: the
+  existing `set_secret` command needs a profile, and no profile exists yet
+  at first run. Nothing is stored in Settings/SQLite or in a plaintext file.
+- **Deep links, haptics, share.** Unchanged from the Tauri shell; the web
+  build already uses the Tauri plugins for these where it can.
+- **The WebView itself.** Cookies set by the server (`fetch` with
+  `credentials: "include"`) live in the WebView's cookie jar, which is what
+  keeps the session across launches.
+
+## First-run flow
+
+1. Before any profile/settings load, the gate (`RemoteModeGate` in `App`)
+   shows Local vs Remote — only in a web build inside the Tauri shell.
+2. Remote: enter the server address. It is normalized to a bare origin
+   (`https://host[:port]`, `https://` assumed) and validated with
+   `GET {base}/api/v1/healthz` then `GET {base}/api/v1/auth/status`.
+   Anything that does not answer with the Wealthfolio auth shape is
+   rejected. `https` is required except loopback/LAN
+   (`127.0.0.0/8`, `::1`, `10/8`, `172.16/12`, `192.168/16`), which needs
+   an explicit "not encrypted" confirm; plain `http` to a public host is
+   refused outright.
+3. Sign-in reuses the normal web login: password via
+   `POST {base}/api/v1/auth/login`, or OIDC via
+   `{base}/api/v1/auth/oidc/login`. No Connect/Supabase auth anywhere.
+4. The URL + mode are stored in the secure store; the web adapter resolves
+   every `/api/v1/...` call against the origin from then on
+   (`adapters/web/remote-base-url.ts`).
+
+Settings → Remote server shows the current mode/URL and disconnects
+(clears the secure store, back to the mode-choice screen). Switching servers
+goes through the same disconnect; the new address is re-validated first.
+
+## What is stubbed / disabled in Remote Mode
+
+- **Connect login and device-sync enrollment:** hidden (nav, `/connect`,
+  Settings → Connect). Broker sync still runs — server-side, against the
+  server's own stored Connect session. The phone never signs in to Connect.
+- **Auto-update UI:** hidden (the startup check and the About-page button).
+  The server's update check is not this app's update, and the shell cannot
+  install it.
+- **Database restore from a backup file:** unavailable in the web adapter
+  already ("only available in the native app") — unchanged. Server-side
+  backup create/list/delete/download/export keep working; they are server
+  endpoints (`web/settings.ts`).
+- **MCP server controls:** the desktop embedded server never renders in a
+  web build. The server-backed Agent Access page (PATs, audit log, server
+  MCP status) is unchanged — it already routes to server equivalents.
+- **FIRE planner:** unchanged — the web adapter already routes it to the
+  server's `/goals/retirement/*` endpoints.
+- **Offline:** online-only. No queued writes, no cached reads in v1; a
+  failed request surfaces the normal connection error.
+
+## Server requirements (deployment, not code)
+
+- `WF_CORS_ALLOW_ORIGINS` must allowlist the Tauri WebView origin
+  (`tauri://localhost` on desktop, `https://tauri.localhost` on mobile).
+  `*` is rejected when auth is enabled, so this is explicit per install.
+- The session cookie must be sent cross-origin: the frontend uses
+  `credentials: "include"` whenever a remote origin is set.
+- OIDC login navigates the WebView to the IdP and the server's callback
+  returns it to the server origin (`/`), i.e. the server-served web app
+  inside the WebView — not the Tauri bundle. The session cookie is set for
+  the server origin, so relaunching the app lands back in the bundle,
+  authenticated. Password login stays entirely inside the bundle. A
+  deep-link return to the bundle is future work.
+
+## What is NOT in this prototype
+
+- No runtime adapter switch (Local ↔ Remote is a first-run choice, changed
+  only by disconnecting in Settings; no migration or merge, ever).
+- No `Settings.serverUrl`, no `CONNECT_API_URL` / `WEALTHFOLIO_SERVER_URL`
+  redirect, no local-DB sync/merge layer.
+- No translations yet: new strings use `t(..., { defaultValue: "…" })`
+  under `settings:remoteMode.*` so English works now and `i18n:extract`
+  can pick them up for the other locales.
+- No verification against a live server in this change (no network calls to
+  the live Pi were made). End-to-end proof against a throwaway server is
+  the verifier's job, including the CORS/cookie behaviour above and the
+  OIDC return path.

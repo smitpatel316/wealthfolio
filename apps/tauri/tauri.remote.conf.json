@@ -1,0 +1,9 @@
+{
+  // Remote Mode build: the web frontend (BUILD_TARGET=web) is built first
+  // with `pnpm --filter frontend build`. Clear beforeBuildCommand so the
+  // Tauri build does not rebuild it with BUILD_TARGET=tauri and overwrite
+  // dist/. Everything else merges from tauri.conf.json.
+  "build": {
+    "beforeBuildCommand": ""
+  }
+}
