@@ -20,6 +20,12 @@ pub const CLOUD_BACKUP_SOURCE_ID_PREFIX: &str = "cloud_backup_source_v1:";
 
 pub const SYNC_IDENTITY_KEY: &str = "sync_identity";
 
+/// Remote Mode config (mode + server origin) for a web build bundled in the
+/// Tauri shell. App-level, not per-profile: no profile exists yet at first
+/// run, and the value selects which database the app talks to. Stored as a
+/// JSON string by the `remote_mode` Tauri commands.
+pub const REMOTE_MODE_CONFIG_KEY: &str = "remote_mode_config_v1";
+
 /// Retired device ID entry; used only to clean up older installations.
 pub const LEGACY_SYNC_DEVICE_ID_KEY: &str = "sync_device_id";
 
