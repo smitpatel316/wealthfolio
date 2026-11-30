@@ -1,4 +1,5 @@
 import { revokeProfileSession, hasProfileSession } from "@/features/profiles/session";
+import { fetchCredentials, resolveApiUrl } from "../adapters/web/remote-base-url";
 import { isWeb } from "@/adapters";
 import { Button } from "@wealthfolio/ui/components/ui/button";
 import { reloadApplication } from "@/lib/reload-application";
@@ -105,8 +106,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     const loadStatus = async () => {
       try {
-        const response = await fetch("/api/v1/auth/status", {
-          credentials: "same-origin",
+        const response = await fetch(resolveApiUrl("/api/v1/auth/status"), {
+          credentials: fetchCredentials(),
         });
         if (cancelled) return;
         if (response.status === 401) invalidateSession();
@@ -127,8 +128,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setOidcEnabled(data.oidcEnabled);
 
         if (data.requiresPassword || data.oidcEnabled) {
-          const meRes = await fetch("/api/v1/auth/me", {
-            credentials: "same-origin",
+          const meRes = await fetch(resolveApiUrl("/api/v1/auth/me"), {
+            credentials: fetchCredentials(),
           });
           if (cancelled) return;
           if (meRes.status === 401) {
@@ -200,11 +201,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoginLoading(true);
       setLoginError(null);
       try {
-        const response = await fetch("/api/v1/auth/login", {
+        const response = await fetch(resolveApiUrl("/api/v1/auth/login"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ password }),
-          credentials: "same-origin",
+          credentials: fetchCredentials(),
         });
         if (!response.ok) {
           if (response.status === 404) {
@@ -251,13 +252,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (oidcEnabled) {
         // Full-page navigation: the server clears the session (and OIDC id-token
         // cookie) and may redirect to the IdP for single logout.
-        window.location.href = "/api/v1/auth/oidc/logout";
+        window.location.href = resolveApiUrl("/api/v1/auth/oidc/logout");
         return;
       }
       // Clear server-side cookie session
-      fetch("/api/v1/auth/logout", {
+      fetch(resolveApiUrl("/api/v1/auth/logout"), {
         method: "POST",
-        credentials: "same-origin",
+        credentials: fetchCredentials(),
       }).catch(() => {});
     }
     setCookieSession(false);

@@ -1,5 +1,10 @@
 import { classifyAuthResponse, notifyUnauthorized } from "@/lib/auth-token";
 import { deferApplicationReload, reloadApplication } from "@/lib/reload-application";
+import {
+  fetchCredentials,
+  getRemoteBaseUrl,
+  resolveApiUrlForFetch,
+} from "../../adapters/web/remote-base-url";
 
 // Immutable for the lifetime of a financial application load. Old async work
 // must never acquire a subsequently selected profile's authority.
@@ -47,7 +52,16 @@ export async function profileFetch(
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("x-wf-profile-scope", profileScope());
-  const response = await fetch(input, { ...init, headers });
+  // In Remote Mode, relative API paths resolve against the configured server
+  // origin and the server's HttpOnly cookie session is sent cross-origin.
+  // Same-origin builds keep the input and credentials exactly as before.
+  // The remote base is authoritative for credentials: a call site that
+  // hardcodes "same-origin" must not silently drop the server session.
+  const response = await fetch(resolveApiUrlForFetch(input), {
+    ...init,
+    headers,
+    credentials: getRemoteBaseUrl() ? "include" : (init.credentials ?? fetchCredentials()),
+  });
   if (classifyAuthResponse(response) === "signIn") {
     notifyUnauthorized("signIn");
     throw new Error("PROFILE_AUTH_REQUIRED");

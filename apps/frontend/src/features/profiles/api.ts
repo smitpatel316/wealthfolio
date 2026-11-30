@@ -1,5 +1,6 @@
 import { classifyAuthResponse, notifyUnauthorized } from "@/lib/auth-token";
 import { isWeb } from "@/adapters";
+import { resolveApiUrl } from "../../adapters/web/remote-base-url";
 import { profileScope } from "./session";
 import type { ProfileSession } from "./session";
 import { profileErrorCode } from "./error-messages";
@@ -104,7 +105,9 @@ async function webProfileCommand<T>(
     ? window.setTimeout(() => controller.abort(), PROFILE_STATE_TIMEOUT_MS)
     : undefined;
   try {
-    const res = await fetch(`/api/v1/profiles/${command}`, {
+    // Remote Mode resolves the relative profile path against the configured
+    // server origin; same-origin builds keep the relative URL.
+    const res = await fetch(resolveApiUrl(`/api/v1/profiles/${command}`), {
       method: "POST",
       credentials: "include",
       headers: {

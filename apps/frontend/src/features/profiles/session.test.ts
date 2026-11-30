@@ -148,3 +148,42 @@ it("routes a proxy sign-in page to auth recovery without revoking the profile, b
     vi.unstubAllGlobals();
   }
 });
+
+describe("profileFetch in Remote Mode", () => {
+  beforeEach(() => vi.resetModules());
+  it("resolves relative paths against the remote origin and sends the cookie session", async () => {
+    const session = await import("./session");
+    const remote = await import("../../adapters/web/remote-base-url");
+    session.installProfileSession({ profileId: "a", scopeId: "scope-a" });
+    remote.setRemoteBaseUrl("https://wealth.example.com");
+    const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const response = await session.profileFetch("/api/v1/accounts");
+      expect(response.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://wealth.example.com/api/v1/accounts",
+        expect.objectContaining({ credentials: "include" }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      remote.clearRemoteBaseUrl();
+    }
+  });
+
+  it("keeps same-origin behaviour without a remote base", async () => {
+    const session = await import("./session");
+    session.installProfileSession({ profileId: "a", scopeId: "scope-a" });
+    const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await session.profileFetch("/api/v1/accounts");
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/accounts",
+        expect.objectContaining({ credentials: "same-origin" }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

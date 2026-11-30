@@ -3,6 +3,7 @@ import { profileFetch } from "@/features/profiles/session";
 // Web adapter - Settings, App Info, Updater Commands
 
 import { API_PREFIX, invoke, logger } from "./core";
+import { resolveApiUrl } from "./remote-base-url";
 import { notifyUnauthorized } from "@/lib/auth-token";
 import type { Settings, UpdateInfo } from "@/lib/types";
 import type { AppInfo, PlatformInfo, BackupImportPreview } from "../types";
@@ -76,7 +77,9 @@ export const deleteDatabaseBackup = async (filename: string): Promise<void> => {
 };
 
 export const getDatabaseBackupDownloadUrl = (filename: string): string =>
-  `${API_PREFIX}/utilities/database/backups/${encodeURIComponent(filename)}/download?profileScope=${encodeURIComponent(profileScope())}`;
+  resolveApiUrl(
+    `${API_PREFIX}/utilities/database/backups/${encodeURIComponent(filename)}/download?profileScope=${encodeURIComponent(profileScope())}`,
+  );
 
 export const exportDatabaseBackup = async (
   filename: string,
@@ -120,7 +123,9 @@ export const exportDatabaseBackup = async (
       .catch(() => ({ message: "Backup export timed out or failed" }));
     if (!response.ok) throw new Error(result.message || "Backup export failed");
     const link = document.createElement("a");
-    link.href = `${API_PREFIX}/utilities/database/exports/${encodeURIComponent(result.id)}?profileScope=${encodeURIComponent(profileScope())}`;
+    link.href = resolveApiUrl(
+      `${API_PREFIX}/utilities/database/exports/${encodeURIComponent(result.id)}?profileScope=${encodeURIComponent(profileScope())}`,
+    );
     link.download = result.filename;
     document.body.append(link);
     link.click();

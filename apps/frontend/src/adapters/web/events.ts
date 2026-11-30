@@ -2,6 +2,7 @@ import { profileScope, matchesProfileScope } from "@/features/profiles/session";
 // Web adapter - SSE Bridge and Event Listeners
 
 import { logger, EVENTS_ENDPOINT } from "./core";
+import { resolveApiUrl } from "./remote-base-url";
 import type { EventCallback, UnlistenFn } from "../types";
 
 // ============================================================================
@@ -40,8 +41,10 @@ class ServerEventBridge {
       return;
     }
     this.scope = profileScope();
+    // Resolve lazily: the remote origin is only known once the first-run
+    // setup has stored it, which happens after this module loads.
     this.eventSource = new EventSource(
-      `${this.url}?profileScope=${encodeURIComponent(profileScope())}`,
+      `${resolveApiUrl(this.url)}?profileScope=${encodeURIComponent(profileScope())}`,
       { withCredentials: true },
     );
     let interrupted = false;
