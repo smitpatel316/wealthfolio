@@ -1,8 +1,10 @@
 // First-run Remote Mode screen. Shown by `RemoteModeGate` before any
 // profile or settings load, only in a web build running inside the Tauri
-// shell. Local mode is today's behaviour, untouched; Remote mode asks for a
-// server URL, validates it against the server's own endpoints, and hands off
-// to the normal server sign-in (password / OIDC) once the URL is stored.
+// shell. This build can only connect to a server: it has no local backend
+// (the web adapter talks HTTP to a configured origin; there is no local
+// SQLite behind `tauri://localhost`), so Local mode is not offered here —
+// offering it led to an error boundary. Local data lives in the standard
+// desktop build, which does not show this screen.
 import {
   isPublicHttpUrl,
   normalizeRemoteBaseUrl,
@@ -26,13 +28,11 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 interface RemoteModeSetupProps {
-  /** The user chose Local mode (today's behaviour). */
-  onLocal: () => Promise<void> | void;
   /** The user chose Remote mode with a validated server origin. */
   onRemote: (baseUrl: string) => Promise<void> | void;
 }
 
-export function RemoteModeSetup({ onLocal, onRemote }: RemoteModeSetupProps) {
+export function RemoteModeSetup({ onRemote }: RemoteModeSetupProps) {
   const { t } = useTranslation();
   const [url, setUrl] = useState("");
   const [checking, setChecking] = useState(false);
@@ -86,15 +86,6 @@ export function RemoteModeSetup({ onLocal, onRemote }: RemoteModeSetupProps) {
     }
   };
 
-  const handleLocal = async () => {
-    setSaving(true);
-    try {
-      await onLocal();
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <ApplicationShell className="fixed inset-0 flex items-center justify-center overflow-y-auto p-6">
       <div className="w-full max-w-md">
@@ -109,7 +100,7 @@ export function RemoteModeSetup({ onLocal, onRemote }: RemoteModeSetupProps) {
               <CardDescription>
                 {t("settings:remoteMode.setup.description", {
                   defaultValue:
-                    "Keep your data on this device, or connect to a Wealthfolio server you run yourself.",
+                    "Connect to a Wealthfolio server you run yourself. Your data stays on your server.",
                 })}
               </CardDescription>
             </div>
@@ -220,30 +211,10 @@ export function RemoteModeSetup({ onLocal, onRemote }: RemoteModeSetupProps) {
                 </div>
               ) : null}
 
-              <div className="flex items-center gap-3">
-                <span className="bg-border h-px flex-1" />
-                <span className="text-muted-foreground text-xs">
-                  {t("settings:remoteMode.setup.or", { defaultValue: "or" })}
-                </span>
-                <span className="bg-border h-px flex-1" />
-              </div>
-
-              <Button
-                data-testid="remote-mode-local-button"
-                type="button"
-                variant="outline"
-                className="w-full"
-                disabled={checking || saving}
-                onClick={handleLocal}
-              >
-                {t("settings:remoteMode.setup.useLocal", {
-                  defaultValue: "Keep data on this device",
-                })}
-              </Button>
               <p className="text-muted-foreground text-center text-xs">
-                {t("settings:remoteMode.setup.localNote", {
+                {t("settings:remoteMode.setup.desktopAppNote", {
                   defaultValue:
-                    "Local mode works exactly as before. You can switch to a server later in Settings.",
+                    "To keep data on this device instead, use the standard Wealthfolio desktop app.",
                 })}
               </p>
             </div>

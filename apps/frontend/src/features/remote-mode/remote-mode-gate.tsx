@@ -4,9 +4,10 @@
 // - Builds that cannot offer Remote Mode (plain browser, desktop Tauri)
 //   render children unchanged with Local mode.
 // - A web build inside the Tauri shell reads the stored mode from the Tauri
-//   secure store: Local or Remote with a server URL goes straight through
-//   (the remote origin is installed into the web adapter first); nothing
-//   stored yet shows the mode-choice screen.
+//   secure store: Remote with a server URL goes straight through (the remote
+//   origin is installed into the web adapter first); nothing stored — or a
+//   stored Local choice, which has no backend in this bundle — shows the
+//   mode-choice screen.
 import { clearRemoteBaseUrl, setRemoteBaseUrl } from "../../adapters/web/remote-base-url";
 import { StartupScreen } from "@/components/startup-screen";
 import { reloadApplication } from "@/lib/reload-application";
@@ -37,10 +38,13 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
         setRemoteBaseUrl(stored.baseUrl);
         setConfig(stored);
         setPhase("ready");
-      } else if (stored?.mode === "local") {
-        setConfig(stored);
-        setPhase("ready");
       } else {
+        // Nothing stored — or a stored Local choice. Local mode has no
+        // backend in this web bundle (the web adapter talks HTTP to a
+        // configured origin; nothing serves /api/v1 at tauri://localhost),
+        // so passing a stored Local choice through lands in an error
+        // boundary. Show the choice screen instead; the stored value is
+        // overwritten when the user connects to a server.
         setPhase("choose");
       }
     });
@@ -48,13 +52,6 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [canUseRemoteMode]);
-
-  const chooseLocal = useCallback(async () => {
-    const next: RemoteModeConfig = { mode: "local" };
-    await saveRemoteModeConfig(next);
-    setConfig(next);
-    setPhase("ready");
-  }, []);
 
   const chooseRemote = useCallback(async (baseUrl: string) => {
     const next: RemoteModeConfig = { mode: "remote", baseUrl };
@@ -87,7 +84,7 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
     return <StartupScreen />;
   }
   if (phase === "choose") {
-    return <RemoteModeSetup onLocal={chooseLocal} onRemote={chooseRemote} />;
+    return <RemoteModeSetup onRemote={chooseRemote} />;
   }
   return <RemoteModeContext.Provider value={value}>{children}</RemoteModeContext.Provider>;
 }
