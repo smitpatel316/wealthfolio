@@ -76,10 +76,55 @@ export const deleteDatabaseBackup = async (filename: string): Promise<void> => {
   }
 };
 
+/**
+ * Same-origin-only download URL for a stored backup. A plain `<a href>`
+ * cannot send the `Authorization` header, so in the Tauri shell
+ * (Bearer-token session, no cookie) it 401s — use `downloadDatabaseBackup`
+ * instead. Kept for the adapter interface and same-origin callers.
+ */
 export const getDatabaseBackupDownloadUrl = (filename: string): string =>
   resolveApiUrl(
     `${API_PREFIX}/utilities/database/backups/${encodeURIComponent(filename)}/download?profileScope=${encodeURIComponent(profileScope())}`,
   );
+
+/**
+ * Download a server file through `profileFetch` and a blob URL. A plain
+ * `<a href>` cannot send the `Authorization` header, so in the Tauri shell
+ * (Bearer-token session, no cookie) it 401s; the same-origin browser path
+ * keeps working because `profileFetch` sends the cookie there too. This is
+ * the same pattern `cloud-backups.ts` and `exports.ts` already use.
+ */
+async function downloadViaProfileFetch(
+  url: string,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await profileFetch(url, { signal });
+  if (response.status === 401) {
+    notifyUnauthorized();
+  }
+  if (!response.ok) {
+    throw new Error("Download failed");
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Let the navigation start before revoking the object URL.
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+/** Download a stored database backup, authenticated in Remote Mode. */
+export const downloadDatabaseBackup = async (
+  filename: string,
+  signal?: AbortSignal,
+): Promise<void> => {
+  await downloadViaProfileFetch(getDatabaseBackupDownloadUrl(filename), filename, signal);
+};
 
 export const exportDatabaseBackup = async (
   filename: string,
@@ -122,14 +167,12 @@ export const exportDatabaseBackup = async (
       .json()
       .catch(() => ({ message: "Backup export timed out or failed" }));
     if (!response.ok) throw new Error(result.message || "Backup export failed");
-    const link = document.createElement("a");
-    link.href = resolveApiUrl(
+    // The export file itself must also come through profileFetch: a plain
+    // <a href> cannot send the Authorization header and 401s in the shell.
+    await downloadViaProfileFetch(
       `${API_PREFIX}/utilities/database/exports/${encodeURIComponent(result.id)}?profileScope=${encodeURIComponent(profileScope())}`,
+      result.filename,
     );
-    link.download = result.filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
     return true;
   } finally {
     clearTimeout(timer);
