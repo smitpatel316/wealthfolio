@@ -30,9 +30,12 @@ import { useTranslation } from "react-i18next";
 interface RemoteModeSetupProps {
   /** The user chose Remote mode with a validated server origin. */
   onRemote: (baseUrl: string) => Promise<void> | void;
+  /** Why the setup screen is showing instead of a stored server, e.g. a
+   * corrupt stored address that was cleared. Shown once, until edited. */
+  initialError?: string | null;
 }
 
-export function RemoteModeSetup({ onRemote }: RemoteModeSetupProps) {
+export function RemoteModeSetup({ onRemote, initialError }: RemoteModeSetupProps) {
   const { t } = useTranslation();
   const [url, setUrl] = useState("");
   const [checking, setChecking] = useState(false);
@@ -40,7 +43,7 @@ export function RemoteModeSetup({ onRemote }: RemoteModeSetupProps) {
   const [probe, setProbe] = useState<RemoteServerProbe | null>(null);
   const [checkedUrl, setCheckedUrl] = useState<string | null>(null);
   const [insecureConfirmed, setInsecureConfirmed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError ?? null);
 
   const needsInsecureConfirm = checkedUrl !== null && requiresInsecureOriginConfirm(checkedUrl);
 
@@ -79,8 +82,17 @@ export function RemoteModeSetup({ onRemote }: RemoteModeSetupProps) {
   const handleConnect = async () => {
     if (!checkedUrl) return;
     setSaving(true);
+    setError(null);
     try {
       await onRemote(checkedUrl);
+    } catch {
+      // Saving to the secure store failed: say so instead of leaving the
+      // user on this screen with no error and no saved server.
+      setError(
+        t("settings:remoteMode.setup.saveFailed", {
+          defaultValue: "Could not save the server address. Try again.",
+        }),
+      );
     } finally {
       setSaving(false);
     }

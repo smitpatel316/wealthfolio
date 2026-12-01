@@ -10,6 +10,7 @@
 // exists yet at first run.
 
 import { invoke } from "@tauri-apps/api/core";
+import { normalizeRemoteBaseUrl } from "../../adapters/web/remote-base-url";
 
 export type RemoteModeConfig = { mode: "local" } | { mode: "remote"; baseUrl: string };
 
@@ -27,7 +28,15 @@ export function parseRemoteModeConfig(raw: unknown): RemoteModeConfig | null {
   if (record.mode === "local") return { mode: "local" };
   if (record.mode === "remote") {
     if (typeof record.baseUrl !== "string" || !record.baseUrl) return null;
-    return { mode: "remote", baseUrl: record.baseUrl };
+    // The stored URL must be a bare http(s) origin. A corrupt or tampered
+    // value with a path, credentials, or a non-http(s) scheme would
+    // otherwise strand the app in broken Remote Mode: the gate would report
+    // Remote while the adapter silently stays same-origin (setRemoteBaseUrl
+    // ignores invalid URLs). Normalize here so a trailing slash or default
+    // port heals instead of stranding.
+    const normalized = normalizeRemoteBaseUrl(record.baseUrl);
+    if (!normalized.ok) return null;
+    return { mode: "remote", baseUrl: normalized.url };
   }
   return null;
 }
@@ -63,12 +72,31 @@ export function isRemoteModeBuild(): boolean {
  * nothing was stored, the store is unavailable, or this is not a Tauri shell.
  */
 export async function loadRemoteModeConfig(): Promise<RemoteModeConfig | null> {
+  const loaded = await loadRemoteModeConfigDetailed();
+  return loaded.status === "ok" ? loaded.config : null;
+}
+
+/** What reading the stored config found. `invalid` is a stored value that
+ * does not parse as a config (corrupt or tampered); `error` is the secure
+ * store itself failing. Both must surface instead of silently showing the
+ * setup screen as if nothing had ever been stored. */
+export type RemoteModeConfigLoad =
+  | { status: "ok"; config: RemoteModeConfig }
+  | { status: "empty" }
+  | { status: "invalid" }
+  | { status: "error" };
+
+export async function loadRemoteModeConfigDetailed(): Promise<RemoteModeConfigLoad> {
+  let raw: string | null;
   try {
-    const raw = await invoke<string | null>("get_remote_mode_config");
-    return parseRemoteModeConfig(raw);
+    raw = await invoke<string | null>("get_remote_mode_config");
   } catch {
-    return null;
+    return { status: "error" };
   }
+  if (raw === null || raw === "") return { status: "empty" };
+  const config = parseRemoteModeConfig(raw);
+  if (!config) return { status: "invalid" };
+  return { status: "ok", config };
 }
 
 /** Persist the config in the Tauri secure store. */

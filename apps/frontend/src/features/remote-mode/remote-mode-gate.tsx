@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import {
   isRemoteModeBuild,
   isTauriShell,
-  loadRemoteModeConfig,
+  loadRemoteModeConfigDetailed,
   saveRemoteModeConfig,
   clearRemoteModeConfig,
   type RemoteModeConfig,
@@ -35,25 +35,39 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
     canUseRemoteMode ? "checking" : "ready",
   );
   const [config, setConfig] = useState<RemoteModeConfig | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!canUseRemoteMode) return;
     let cancelled = false;
-    void loadRemoteModeConfig().then((stored) => {
+    void loadRemoteModeConfigDetailed().then((loaded) => {
       if (cancelled) return;
-      if (stored?.mode === "remote") {
-        setRemoteBaseUrl(stored.baseUrl);
-        setConfig(stored);
+      if (loaded.status === "ok" && loaded.config.mode === "remote") {
+        setRemoteBaseUrl(loaded.config.baseUrl);
+        setConfig(loaded.config);
         setPhase("ready");
-      } else {
-        // Nothing stored — or a stored Local choice. Local mode has no
-        // backend in this web bundle (the web adapter talks HTTP to a
-        // configured origin; nothing serves /api/v1 at tauri://localhost),
-        // so passing a stored Local choice through lands in an error
-        // boundary. Show the choice screen instead; the stored value is
-        // overwritten when the user connects to a server.
-        setPhase("choose");
+        return;
       }
+      if (loaded.status === "invalid") {
+        // A corrupt or tampered entry must not strand the app: drop it and
+        // fall back to the setup screen with the reason, instead of
+        // silently showing the screen as if nothing had been stored.
+        void clearRemoteModeConfig().catch(() => undefined);
+        setLoadError(
+          "The saved server address was invalid, so it was cleared. Enter your server address again.",
+        );
+      } else if (loaded.status === "error") {
+        setLoadError(
+          "Could not read the saved server address. Enter your server address again.",
+        );
+      }
+      // Nothing stored — or a stored Local choice. Local mode has no
+      // backend in this web bundle (the web adapter talks HTTP to a
+      // configured origin; nothing serves /api/v1 at tauri://localhost),
+      // so passing a stored Local choice through lands in an error
+      // boundary. Show the choice screen instead; the stored value is
+      // overwritten when the user connects to a server.
+      setPhase("choose");
     });
     return () => {
       cancelled = true;
@@ -121,6 +135,9 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
 
   const chooseRemote = useCallback(async (baseUrl: string) => {
     const next: RemoteModeConfig = { mode: "remote", baseUrl };
+    // Throws when the secure store fails; the setup screen catches and
+    // shows it — a silent failure here used to leave the user on the setup
+    // screen with no error and no saved server.
     await saveRemoteModeConfig(next);
     setRemoteBaseUrl(baseUrl);
     setConfig(next);
@@ -153,7 +170,7 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
     return <StartupScreen />;
   }
   if (phase === "choose") {
-    return <RemoteModeSetup onRemote={chooseRemote} />;
+    return <RemoteModeSetup onRemote={chooseRemote} initialError={loadError} />;
   }
   return <RemoteModeContext.Provider value={value}>{children}</RemoteModeContext.Provider>;
 }
