@@ -68,7 +68,12 @@ Notes:
    refused outright.
 3. Sign-in reuses the normal web login: password via
    `POST {base}/api/v1/auth/login`, or OIDC via
-   `{base}/api/v1/auth/oidc/login`. No Connect/Supabase auth anywhere.
+   `{base}/api/v1/auth/oidc/login?token_session=1`. No Connect/Supabase auth anywhere.
+   For OIDC the server's callback redirects the shell to its deep link
+   (`wealthfolio://oidc-callback?code=...`) with a one-time code; the app
+   exchanges the code for the Bearer <redacted> (`POST /api/v1/auth/oidc/code`) and
+   stores it in the secure store, then reloads. The cookie is still set for
+   the server origin as well, so a plain browser landing there keeps working.
 4. The URL + mode are stored in the secure store; the web adapter resolves
    every `/api/v1/...` call against the origin from then on
    (`adapters/web/remote-base-url.ts`).
@@ -105,11 +110,12 @@ goes through the same disconnect; the new address is re-validated first.
 - The session cookie must be sent cross-origin: the frontend uses
   `credentials: "include"` whenever a remote origin is set.
 - OIDC login navigates the WebView to the IdP and the server's callback
-  returns it to the server origin (`/`), i.e. the server-served web app
-  inside the WebView — not the Tauri bundle. The session cookie is set for
-  the server origin, so relaunching the app lands back in the bundle,
-  authenticated. Password login stays entirely inside the bundle. A
-  deep-link return to the bundle is future work.
+  returns the shell to its deep link (`wealthfolio://oidc-callback`) with a
+  one-time code, which the app exchanges for the Bearer <redacted> (see
+  `features/remote-mode/oidc-return.ts`); the token is stored in the secure
+  store. Plain browsers (no `token_session`) still land back on the server
+  origin (`/`) with the cookie session. Password login stays entirely
+  inside the bundle.
 
 ## What is NOT in this prototype
 

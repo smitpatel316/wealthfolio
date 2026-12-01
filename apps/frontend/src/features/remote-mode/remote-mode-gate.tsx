@@ -14,12 +14,18 @@ import { reloadApplication } from "@/lib/reload-application";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   isRemoteModeBuild,
+  isTauriShell,
   loadRemoteModeConfig,
   saveRemoteModeConfig,
   clearRemoteModeConfig,
   type RemoteModeConfig,
 } from "./remote-mode-config";
 import { clearRemoteSessionToken } from "./remote-session-token";
+import {
+  exchangeOidcCode,
+  hasStoredSessionToken,
+  parseOidcReturnUrl,
+} from "./oidc-return";
 import { RemoteModeContext, type RemoteModeState } from "./remote-mode-context";
 import { RemoteModeSetup } from "./remote-mode-setup";
 
@@ -51,6 +57,65 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
     });
     return () => {
       cancelled = true;
+    };
+  }, [canUseRemoteMode]);
+
+  // OIDC return: the deep link arrives while the app is running, or launched
+  // it. Exchange the one-time code for the session token and reload so the
+  // auth provider re-checks /auth/me with it. An error return goes back
+  // through the bundle's ?oidc_error= path, which the auth provider already
+  // surfaces on the login screen. The gate stays mounted for the life of the
+  // app, so this listener covers every return.
+  useEffect(() => {
+    if (!canUseRemoteMode || !isTauriShell()) return;
+    let cancelled = false;
+    const consumed = new Set<string>();
+    const handleReturn = async (raw: string) => {
+      const parsed = parseOidcReturnUrl(raw);
+      if (!parsed || cancelled) return;
+      if ("error" in parsed) {
+        window.location.assign(`/?oidc_error=${encodeURIComponent(parsed.error)}`);
+        return;
+      }
+      if (consumed.has(parsed.code)) return;
+      consumed.add(parsed.code);
+      // A reload after an exchange replays the launch URL; the stored token
+      // means the code is already spent.
+      if (await hasStoredSessionToken()) return;
+      try {
+        await exchangeOidcCode(parsed.code);
+        reloadApplication();
+      } catch {
+        // The code is single-use and short-lived; a stale replay lands on
+        // the login screen, where the user can sign in again.
+      }
+    };
+    const handleUrls = (urls: string[]) => {
+      void Promise.all(urls.map(handleReturn));
+    };
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const { getCurrent } = await import("@tauri-apps/plugin-deep-link");
+        const { listen } = await import("@tauri-apps/api/event");
+        if (cancelled) return;
+        handleUrls((await getCurrent()) ?? []);
+        unlisten = await listen<string[]>("deep-link-received", (event) => {
+          const payload = event.payload;
+          handleUrls(Array.isArray(payload) ? payload : [payload]);
+        });
+      } catch {
+        // No deep-link plugin in this shell — OIDC falls back to the
+        // server-origin page, as before.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      try {
+        unlisten?.();
+      } catch {
+        // Listener was never fully registered — safe to ignore.
+      }
     };
   }, [canUseRemoteMode]);
 

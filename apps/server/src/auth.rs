@@ -70,6 +70,13 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(state: AuthState) -> axum
         .burst_size(5)
         .finish()
         .expect("valid governor config");
+    // Rate limit the one-time code redemption the same way: codes are
+    // 256-bit random, but a guessed-code spray costs nothing to refuse.
+    let oidc_code_governor = GovernorConfigBuilder::default()
+        .per_second(12)
+        .burst_size(5)
+        .finish()
+        .expect("valid governor config");
 
     axum::Router::new()
         .route("/auth/status", get(auth_status))
@@ -87,6 +94,11 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(state: AuthState) -> axum
         .route(
             "/auth/oidc/callback",
             get(oidc::oidc_callback).layer(GovernorLayer::new(oidc_governor)),
+        )
+        .route(
+            "/auth/oidc/code",
+            axum::routing::post(oidc::oidc_redeem_code)
+                .layer(GovernorLayer::new(oidc_code_governor)),
         )
         .with_state(state)
 }

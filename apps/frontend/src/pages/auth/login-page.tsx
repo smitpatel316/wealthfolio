@@ -1,5 +1,5 @@
 import { SSO_REDIRECT_GUARD_STORAGE_KEY, useAuth } from "@/context/auth-context";
-import { resolveApiUrl } from "../../adapters/web/remote-base-url";
+import { getRemoteBaseUrl, resolveApiUrl } from "../../adapters/web/remote-base-url";
 import {
   ApplicationShell,
   Button,
@@ -16,10 +16,13 @@ import { useTranslation } from "react-i18next";
 
 // Resolve lazily at each use: the remote origin is only known once the
 // first-run setup has stored it, which happens after this module loads. The
-// WebView navigates to the server's OIDC login, and the server's callback
-// returns it to the server origin (see docs/remote-mode.md).
+// WebView navigates to the server's OIDC login; in Remote Mode the login
+// asks for a token session, so the server's callback returns the shell to
+// its deep link with a one-time code instead of landing it on the server
+// origin (see features/remote-mode/oidc-return.ts).
 function ssoLoginUrl(): string {
-  return resolveApiUrl("/api/v1/auth/oidc/login");
+  const url = resolveApiUrl("/api/v1/auth/oidc/login");
+  return getRemoteBaseUrl() ? `${url}?token_session=1` : url;
 }
 
 /**
