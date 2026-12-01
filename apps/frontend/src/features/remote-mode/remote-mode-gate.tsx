@@ -19,6 +19,7 @@ import {
   clearRemoteModeConfig,
   type RemoteModeConfig,
 } from "./remote-mode-config";
+import { clearRemoteSessionToken } from "./remote-session-token";
 import { RemoteModeContext, type RemoteModeState } from "./remote-mode-context";
 import { RemoteModeSetup } from "./remote-mode-setup";
 
@@ -63,6 +64,9 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
 
   const disconnect = useCallback(async () => {
     await clearRemoteModeConfig();
+    // A stale token must not survive the disconnect: reconnecting to a
+    // different server would otherwise send the old server's token first.
+    await clearRemoteSessionToken();
     clearRemoteBaseUrl();
     // Reload back to the mode-choice screen; the in-memory profile session
     // and query caches must not survive the switch.
