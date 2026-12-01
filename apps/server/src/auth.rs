@@ -278,12 +278,19 @@ impl AuthManager {
 
     /// Mints a fresh session JWT and builds the `Set-Cookie` value for it.
     /// Shared by password login and OIDC callback so both yield the same session.
-    /// Returns `(set_cookie_value, ttl_secs)`.
-    pub fn issue_session_cookie(&self, headers: &HeaderMap) -> Result<(String, u64), AuthError> {
+    /// Returns `(token, set_cookie_value, ttl_secs)`. The token is returned
+    /// alongside the cookie so login can hand the SAME token to a Bearer
+    /// client: the profile scope is bound to the token's session id, so a
+    /// second mint would make cookie calls and Bearer calls belong to two
+    /// different owners and every Bearer call would 423.
+    pub fn issue_session_cookie(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<(String, String, u64), AuthError> {
         let token = self.issue_token()?;
         let ttl_secs = self.expires_in().as_secs();
         let cookie = build_session_cookie(&token, ttl_secs, self.should_secure_cookie(headers));
-        Ok((cookie, ttl_secs))
+        Ok((token, cookie, ttl_secs))
     }
 
     /// Resolve whether the `Secure` cookie attribute should be set for this request.
@@ -431,12 +438,13 @@ pub async fn login(
 ) -> Result<Response, AuthError> {
     let auth = state.auth.as_ref().ok_or(AuthError::NotConfigured)?.clone();
     auth.verify_password(&payload.password)?;
-    let (cookie_value, ttl_secs) = auth.issue_session_cookie(&headers)?;
-    // Bearer-token clients (Tauri shell) get the JWT in the body too: the
-    // cookie alone does not survive WebKit's third-party-cookie blocking.
-    // Browsers keep the cookie-only shape (no `token` key).
+    let (session_token, cookie_value, ttl_secs) = auth.issue_session_cookie(&headers)?;
+    // Bearer-token clients (Tauri shell) get the SAME token in the body
+    // that the cookie carries (see `issue_session_cookie`): the profile
+    // scope is bound to the token's session id. Browsers keep the
+    // cookie-only shape (no `token` key).
     let token = if wants_token_session(&headers) {
-        Some(auth.issue_token()?)
+        Some(session_token)
     } else {
         None
     };
@@ -786,7 +794,10 @@ mod tests {
         )
     }
 
-    async fn login_body(manager: Arc<AuthManager>, token_header: bool) -> serde_json::Value {
+    async fn login_body(
+        manager: Arc<AuthManager>,
+        token_header: bool,
+    ) -> (serde_json::Value, Option<String>) {
         let mut headers = HeaderMap::new();
         if token_header {
             headers.insert(TOKEN_SESSION_REQUEST_HEADER, HeaderValue::from_static("1"));
@@ -804,14 +815,24 @@ mod tests {
         )
         .await
         .unwrap();
+        let cookie_token = response
+            .headers()
+            .get(SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| {
+                v.split(';')
+                    .next()
+                    .and_then(|pair| pair.trim().strip_prefix("wf_session="))
+                    .map(str::to_string)
+            });
         assert!(
-            response.headers().contains_key(SET_COOKIE),
+            cookie_token.is_some(),
             "login still sets the cookie session"
         );
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .unwrap();
-        serde_json::from_slice(&body).unwrap()
+        (serde_json::from_slice(&body).unwrap(), cookie_token)
     }
 
     #[test]
@@ -827,18 +848,23 @@ mod tests {
     #[tokio::test]
     async fn login_with_token_header_returns_valid_token() {
         let manager = login_manager();
-        let value = login_body(manager.clone(), true).await;
+        let (value, cookie_token) = login_body(manager.clone(), true).await;
         assert_eq!(value["authenticated"], true);
         let token = value["token"]
             .as_str()
             .expect("token field present with the request header");
         manager.validate_token(token).unwrap();
+        // The body token MUST be the same token the cookie carries: the
+        // profile scope is bound to the token's session id, so a second
+        // mint would make cookie calls and Bearer calls belong to two
+        // different owners (every Bearer call would 423).
+        assert_eq!(Some(token), cookie_token.as_deref());
     }
 
     #[tokio::test]
     async fn login_without_token_header_returns_no_token() {
         let manager = login_manager();
-        let value = login_body(manager, false).await;
+        let (value, _cookie_token) = login_body(manager, false).await;
         assert_eq!(value["authenticated"], true);
         assert!(
             value.get("token").is_none(),

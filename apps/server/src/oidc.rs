@@ -538,7 +538,7 @@ pub async fn oidc_callback(
         return error_redirect("oidc_internal");
     };
     let secure = cookie_secure(&state, &headers);
-    let Ok((session_cookie, _ttl_secs)) = auth.issue_session_cookie(&headers) else {
+    let Ok((_token, session_cookie, _ttl_secs)) = auth.issue_session_cookie(&headers) else {
         return error_redirect("oidc_internal");
     };
 
