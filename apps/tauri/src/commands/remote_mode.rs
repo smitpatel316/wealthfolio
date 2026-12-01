@@ -9,7 +9,7 @@
 // the OS keychain via the same `SecretStore` the profile registry uses, under
 // the app identifier so dev builds keep their own entry.
 use tauri::AppHandle;
-use wealthfolio_core::secrets::{SecretStore, REMOTE_MODE_CONFIG_KEY};
+use wealthfolio_core::secrets::{SecretStore, REMOTE_MODE_CONFIG_KEY, REMOTE_MODE_SESSION_KEY};
 
 use crate::secret_store::shared_secret_store;
 
@@ -63,5 +63,34 @@ pub async fn set_remote_mode_config(app: AppHandle, config: String) -> Result<()
 pub async fn clear_remote_mode_config(app: AppHandle) -> Result<(), String> {
     store(&app)
         .delete_secret(REMOTE_MODE_CONFIG_KEY)
+        .map_err(public_error)
+}
+
+/// Read the stored Remote Mode session token (Bearer JWT). Null when no
+/// session was stored, e.g. before the first login in the shell.
+#[tauri::command]
+pub async fn get_remote_mode_session_token(app: AppHandle) -> Result<Option<String>, String> {
+    store(&app)
+        .get_secret(REMOTE_MODE_SESSION_KEY)
+        .map_err(public_error)
+}
+
+/// Persist the Remote Mode session token. The token is a JWT minted by the
+/// server at login; an empty value is refused rather than stored.
+#[tauri::command]
+pub async fn set_remote_mode_session_token(app: AppHandle, token: String) -> Result<(), String> {
+    if token.trim().is_empty() {
+        return Err("REMOTE_MODE_SESSION_INVALID".to_string());
+    }
+    store(&app)
+        .set_secret(REMOTE_MODE_SESSION_KEY, &token)
+        .map_err(public_error)
+}
+
+/// Remove the stored Remote Mode session token (logout / session expired).
+#[tauri::command]
+pub async fn clear_remote_mode_session_token(app: AppHandle) -> Result<(), String> {
+    store(&app)
+        .delete_secret(REMOTE_MODE_SESSION_KEY)
         .map_err(public_error)
 }

@@ -543,6 +543,10 @@ pub fn run() {
             commands::remote_mode::get_remote_mode_config,
             commands::remote_mode::set_remote_mode_config,
             commands::remote_mode::clear_remote_mode_config,
+            // Remote Mode session token (same store; Bearer auth in the shell)
+            commands::remote_mode::get_remote_mode_session_token,
+            commands::remote_mode::set_remote_mode_session_token,
+            commands::remote_mode::clear_remote_mode_session_token,
             commands::secrets::set_addon_secret,
             commands::secrets::get_addon_secret,
             commands::secrets::delete_addon_secret,
