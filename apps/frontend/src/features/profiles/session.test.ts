@@ -1,7 +1,21 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+const tokenMocks = vi.hoisted(() => ({
+  getRemoteSessionToken: vi.fn(),
+  setRemoteSessionToken: vi.fn(),
+}));
+vi.mock("../remote-mode/remote-session-token", () => ({
+  SESSION_TOKEN_RESPONSE_HEADER: "x-wf-session-token",
+  getRemoteSessionToken: tokenMocks.getRemoteSessionToken,
+  setRemoteSessionToken: tokenMocks.setRemoteSessionToken,
+}));
 describe("profile request authority", () => {
-  beforeEach(() => vi.resetModules());
+  beforeEach(() => {
+    vi.resetModules();
+    tokenMocks.getRemoteSessionToken.mockReset();
+    tokenMocks.getRemoteSessionToken.mockResolvedValue(null);
+    tokenMocks.setRemoteSessionToken.mockReset();
+  });
   it("does not allow an old async operation to acquire a new scope", async () => {
     const session = await import("./session");
     expect(() => session.profileScope()).toThrow("PROFILE_LOCKED");
@@ -51,16 +65,16 @@ describe("profile request authority", () => {
     const session = await import("./session");
     session.installProfileSession({ profileId: "a", scopeId: "scope-a" });
     let release!: (response: Response) => void;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        () =>
-          new Promise<Response>((resolve) => {
-            release = resolve;
-          }),
-      ),
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
     );
+    vi.stubGlobal("fetch", fetchMock);
     const response = session.profileFetch("/api/v1/accounts");
+    // profileFetch loads the session token before issuing the request.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
     session.revokeProfileSession();
     release(new Response("private"));
     await expect(response).rejects.toThrow("PROFILE_LOCKED");
@@ -150,7 +164,12 @@ it("routes a proxy sign-in page to auth recovery without revoking the profile, b
 });
 
 describe("profileFetch in Remote Mode", () => {
-  beforeEach(() => vi.resetModules());
+  beforeEach(() => {
+    vi.resetModules();
+    tokenMocks.getRemoteSessionToken.mockReset();
+    tokenMocks.getRemoteSessionToken.mockResolvedValue(null);
+    tokenMocks.setRemoteSessionToken.mockReset();
+  });
   it("resolves relative paths against the remote origin and sends the cookie session", async () => {
     const session = await import("./session");
     const remote = await import("../../adapters/web/remote-base-url");
@@ -182,6 +201,40 @@ describe("profileFetch in Remote Mode", () => {
         "/api/v1/accounts",
         expect.objectContaining({ credentials: "same-origin" }),
       );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("attaches the stored Bearer token and stores a refreshed one", async () => {
+    const session = await import("./session");
+    session.installProfileSession({ profileId: "a", scopeId: "scope-a" });
+    tokenMocks.getRemoteSessionToken.mockResolvedValue("tok-old");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response("ok", { headers: { "x-wf-session-token": "tok-new" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const response = await session.profileFetch("/api/v1/accounts");
+      expect(response.status).toBe(200);
+      const headers = fetchMock.mock.calls[0][1].headers as Headers;
+      expect(headers.get("Authorization")).toBe("Bearer tok-old");
+      expect(tokenMocks.setRemoteSessionToken).toHaveBeenCalledWith("tok-new");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("sends no Authorization header without a stored token", async () => {
+    const session = await import("./session");
+    session.installProfileSession({ profileId: "a", scopeId: "scope-a" });
+    const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await session.profileFetch("/api/v1/accounts");
+      const headers = fetchMock.mock.calls[0][1].headers as Headers;
+      expect(headers.get("Authorization")).toBeNull();
+      expect(tokenMocks.setRemoteSessionToken).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }

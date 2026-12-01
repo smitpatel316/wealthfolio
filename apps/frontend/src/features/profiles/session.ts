@@ -5,6 +5,11 @@ import {
   getRemoteBaseUrl,
   resolveApiUrlForFetch,
 } from "../../adapters/web/remote-base-url";
+import {
+  SESSION_TOKEN_RESPONSE_HEADER,
+  getRemoteSessionToken,
+  setRemoteSessionToken,
+} from "../remote-mode/remote-session-token";
 
 // Immutable for the lifetime of a financial application load. Old async work
 // must never acquire a subsequently selected profile's authority.
@@ -52,6 +57,13 @@ export async function profileFetch(
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("x-wf-profile-scope", profileScope());
+  // In the Tauri shell the cookie does not survive WebKit, so attach the
+  // stored Bearer token when one exists. Plain browsers have no token and
+  // keep the cookie session.
+  const sessionToken = await getRemoteSessionToken();
+  if (sessionToken) {
+    headers.set("Authorization", `Bearer ${sessionToken}`);
+  }
   // In Remote Mode, relative API paths resolve against the configured server
   // origin and the server's HttpOnly cookie session is sent cross-origin.
   // Same-origin builds keep the input and credentials exactly as before.
@@ -62,6 +74,15 @@ export async function profileFetch(
     headers,
     credentials: getRemoteBaseUrl() ? "include" : (init.credentials ?? fetchCredentials()),
   });
+  // A sliding refresh returns the new token in a response header (CORS
+  // exposes it); keep the cached token current. Absent on cookie sessions
+  // and on servers without the token endpoint. Guarded: callers may stub
+  // a partial response without headers, and that must not mask the error
+  // handling below.
+  const refreshed = response.headers?.get(SESSION_TOKEN_RESPONSE_HEADER);
+  if (refreshed) {
+    void setRemoteSessionToken(refreshed);
+  }
   if (classifyAuthResponse(response) === "signIn") {
     notifyUnauthorized("signIn");
     throw new Error("PROFILE_AUTH_REQUIRED");

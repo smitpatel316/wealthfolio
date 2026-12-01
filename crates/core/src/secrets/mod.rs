@@ -26,6 +26,13 @@ pub const SYNC_IDENTITY_KEY: &str = "sync_identity";
 /// JSON string by the `remote_mode` Tauri commands.
 pub const REMOTE_MODE_CONFIG_KEY: &str = "remote_mode_config_v1";
 
+/// Remote Mode session token for a web build bundled in the Tauri shell.
+/// WebKit drops cross-site cookies even with `SameSite=None; Secure`, so the
+/// shell authenticates with this Bearer token instead (see
+/// `features/remote-mode/remote-session-token.ts`). Same app-level secure
+/// store as the config; never in localStorage or the database.
+pub const REMOTE_MODE_SESSION_KEY: &str = "remote_mode_session_v1";
+
 /// Retired device ID entry; used only to clean up older installations.
 pub const LEGACY_SYNC_DEVICE_ID_KEY: &str = "sync_device_id";
 
