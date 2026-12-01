@@ -45,6 +45,14 @@ it.each(["caller", "deadline"])(
     const fetch = vi.fn(
       (_url, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
+          // Real fetch rejects immediately when called with an already-aborted
+          // signal. profileFetch awaits the stored session token before
+          // issuing the request, so an abort issued in the same tick as
+          // exportDatabaseBackup() can land before fetch is called.
+          if (init.signal?.aborted) {
+            reject(init.signal.reason as Error);
+            return;
+          }
           init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error), {
             once: true,
           });
