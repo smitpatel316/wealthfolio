@@ -19,7 +19,7 @@ use axum::{
     Json, Router,
 };
 use tower_http::{
-    cors::{AllowHeaders, AllowMethods, Any, CorsLayer},
+    cors::{AllowHeaders, AllowMethods, Any, CorsLayer, ExposeHeaders},
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
     trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer},
 };
@@ -172,7 +172,8 @@ fn allowed_methods() -> AllowMethods {
 /// `X-Client-Timezone` (health checks), `x-wf-profile-scope` (profile
 /// commands), `X-WF-Profile-Id` (MCP client config),
 /// `X-Wealthfolio-Backup` (settings backup import), `Authorization`
-/// (reserved for a future Bearer-token session; no caller sends it yet).
+/// (Bearer-token session, see `auth::TOKEN_SESSION_REQUEST_HEADER`),
+/// `x-wf-token-session` (login asks for the session token in the body).
 fn allowed_headers() -> AllowHeaders {
     AllowHeaders::list([
         header::AUTHORIZATION,
@@ -180,8 +181,19 @@ fn allowed_headers() -> AllowHeaders {
         HeaderName::from_static("x-client-timezone"),
         HeaderName::from_static("x-wf-profile-scope"),
         HeaderName::from_static("x-wf-profile-id"),
+        HeaderName::from_static("x-wf-token-session"),
         HeaderName::from_static("x-wealthfolio-backup"),
     ])
+}
+
+/// Response headers the frontend may read cross-origin: the refreshed
+/// session token for Bearer clients (see
+/// `auth::SESSION_TOKEN_RESPONSE_HEADER`). Without this, `fetch` hides the
+/// header from the web adapter and a sliding refresh is lost.
+fn exposed_headers() -> ExposeHeaders {
+    ExposeHeaders::list([HeaderName::from_static(
+        crate::auth::SESSION_TOKEN_RESPONSE_HEADER,
+    )])
 }
 
 pub(crate) fn cors_layer(config: &Config) -> anyhow::Result<CorsLayer> {
@@ -189,7 +201,8 @@ pub(crate) fn cors_layer(config: &Config) -> anyhow::Result<CorsLayer> {
         Ok(CorsLayer::new()
             .allow_origin(Any)
             .allow_methods(allowed_methods())
-            .allow_headers(allowed_headers()))
+            .allow_headers(allowed_headers())
+            .expose_headers(exposed_headers()))
     } else {
         let origins = config
             .cors_allow
@@ -201,7 +214,8 @@ pub(crate) fn cors_layer(config: &Config) -> anyhow::Result<CorsLayer> {
             .allow_origin(origins)
             .allow_credentials(true)
             .allow_methods(allowed_methods())
-            .allow_headers(allowed_headers()))
+            .allow_headers(allowed_headers())
+            .expose_headers(exposed_headers()))
     }
 }
 
