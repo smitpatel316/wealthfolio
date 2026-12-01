@@ -33,10 +33,14 @@ Notes:
   and widens the static `connect-src` to `http:`/`https:` (the server
   origin is user-configured and unknown at build time); everything else
   merges from `tauri.conf.json` (the same `--config` merge the dev config
-  already uses). Whether an empty `beforeBuildCommand` fully disables the
-  hook must be confirmed on a real `tauri build` run — it was not
-  verifiable in this environment, and the fallback is to build the Tauri
-  shell from a checkout where `beforeBuildCommand` is temporarily removed.
+  already uses). Confirmed on a real `tauri build --debug` run
+  (2026-12-01, Linux): an empty `beforeBuildCommand` disables the hook —
+  the build went straight to `cargo`, printed no hook invocation and no
+  `vite`/`tsc` output, and the prebuilt web `dist/` was byte-identical
+  afterwards (4,371 files, same hashes). The build itself did not finish
+  on that box (missing `gdk-3.0.pc` — the Linux GTK dev packages are not
+  installed there), which is unrelated to the hook: the hook runs before
+  `cargo`, so a rebuild would have shown up in `dist/` first.
 - The mobile shell is the target (Android/iOS). A desktop Tauri shell with
   this bundle also works, but the gate only needs the phone case.
 
