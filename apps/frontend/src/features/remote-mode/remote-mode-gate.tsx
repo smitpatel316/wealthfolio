@@ -28,6 +28,7 @@ import {
 } from "./oidc-return";
 import { RemoteModeContext, type RemoteModeState } from "./remote-mode-context";
 import { RemoteModeSetup } from "./remote-mode-setup";
+import { installRemoteModeCsp } from "./remote-csp";
 
 export function RemoteModeGate({ children }: { children: ReactNode }) {
   const [canUseRemoteMode] = useState(isRemoteModeBuild);
@@ -44,6 +45,10 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (loaded.status === "ok" && loaded.config.mode === "remote") {
         setRemoteBaseUrl(loaded.config.baseUrl);
+        // Narrow connect-src to this origin before any API fetch runs;
+        // the Remote Mode build's static CSP is broad (any http:/https:)
+        // because the origin is unknown at build time.
+        installRemoteModeCsp(loaded.config.baseUrl);
         setConfig(loaded.config);
         setPhase("ready");
         return;
@@ -140,6 +145,7 @@ export function RemoteModeGate({ children }: { children: ReactNode }) {
     // screen with no error and no saved server.
     await saveRemoteModeConfig(next);
     setRemoteBaseUrl(baseUrl);
+    installRemoteModeCsp(baseUrl);
     setConfig(next);
     setPhase("ready");
   }, []);

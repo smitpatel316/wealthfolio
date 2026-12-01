@@ -29,13 +29,14 @@ Notes:
   `BUILD_TARGET=tauri` (the script hardcodes it), so it cannot produce this
   bundle. `pnpm build:tauri` with `BUILD_TARGET=web` in the environment does
   not work either — `cross-env BUILD_TARGET=tauri` inside the script wins.
-- `apps/tauri/tauri.remote.conf.json` only clears
-  `build.beforeBuildCommand`; everything else merges from
-  `tauri.conf.json` (the same `--config` merge the dev config already
-  uses). Whether an empty `beforeBuildCommand` fully disables the hook
-  must be confirmed on a real `tauri build` run — it was not verifiable in
-  this environment, and the fallback is to build the Tauri shell from a
-  checkout where `beforeBuildCommand` is temporarily removed.
+- `apps/tauri/tauri.remote.conf.json` clears `build.beforeBuildCommand`
+  and widens the static `connect-src` to `http:`/`https:` (the server
+  origin is user-configured and unknown at build time); everything else
+  merges from `tauri.conf.json` (the same `--config` merge the dev config
+  already uses). Whether an empty `beforeBuildCommand` fully disables the
+  hook must be confirmed on a real `tauri build` run — it was not
+  verifiable in this environment, and the fallback is to build the Tauri
+  shell from a checkout where `beforeBuildCommand` is temporarily removed.
 - The mobile shell is the target (Android/iOS). A desktop Tauri shell with
   this bundle also works, but the gate only needs the phone case.
 
@@ -53,6 +54,17 @@ Notes:
 - **The WebView itself.** Cookies set by the server (`fetch` with
   `credentials: "include"`) live in the WebView's cookie jar, which is what
   keeps the session across launches.
+- **Content-Security-Policy.** The base build's static CSP allows only the
+  Wealthfolio origins for `connect-src`. The Remote Mode build has to
+  widen it to any `http:`/`https:` origin because the server origin is
+  user-configured and unknown at build time — so the gate narrows it back
+  at runtime: once the configured origin is known it installs a `<meta>`
+  CSP restricting `connect-src` to that exact origin (plus the static
+  origins) before any API fetch runs (`features/remote-mode/remote-csp.ts`).
+  Policies intersect, so the effective policy is the narrow one. Limit:
+  the meta only governs fetches after it is installed, so a script that
+  runs before the gate is not contained by it; this is a second layer, not
+  the whole defence.
 
 ## First-run flow
 
