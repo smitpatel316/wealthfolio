@@ -200,4 +200,22 @@ describe("validateRemoteServer", () => {
       "Could not reach that server",
     );
   });
+
+  it("gives each probe fetch its own timeout signal", async () => {
+    const signals: unknown[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: { signal?: unknown }) => {
+      signals.push(init?.signal);
+      if (url.endsWith("/api/v1/healthz")) return new Response("OK", { status: 200 });
+      return new Response(JSON.stringify({ requiresPassword: true, oidcEnabled: false }), {
+        status: 200,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await validateRemoteServer("https://wealth.example.com");
+    expect(signals).toHaveLength(2);
+    // A single shared timeout would leave auth/status with whatever a slow
+    // healthz had left; each fetch gets a fresh 10 s budget instead.
+    expect(signals[0]).not.toBe(signals[1]);
+  });
 });

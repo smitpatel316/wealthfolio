@@ -12,7 +12,7 @@ import { useRemoteMode } from "./remote-mode-context";
 
 export default function RemoteModeSettingsPage() {
   const { t } = useTranslation();
-  const { isRemoteMode, baseUrl, canUseRemoteMode, disconnect } = useRemoteMode();
+  const { baseUrl, canUseRemoteMode, disconnect } = useRemoteMode();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,6 +49,11 @@ export default function RemoteModeSettingsPage() {
     );
   }
 
+  // This page is only reachable in Remote Mode: the gate only renders the
+  // app once a remote server is stored, and every other build hits the
+  // "unavailable" branch above. There is no Local branch to render here —
+  // the local title/description and "Connect to a server" button used to
+  // live here, but no reachable state ever showed them.
   return (
     <div className="space-y-6">
       <SettingsHeader
@@ -63,28 +68,19 @@ export default function RemoteModeSettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle>
-            {isRemoteMode
-              ? t("settings:remoteMode.settings.remoteTitle", {
-                  defaultValue: "Connected to a server",
-                })
-              : t("settings:remoteMode.settings.localTitle", {
-                  defaultValue: "On this device",
-                })}
+            {t("settings:remoteMode.settings.remoteTitle", {
+              defaultValue: "Connected to a server",
+            })}
           </CardTitle>
           <CardDescription>
-            {isRemoteMode
-              ? t("settings:remoteMode.settings.remoteDescription", {
-                  defaultValue:
-                    "All data comes from your server. Connect login, device sync, and app updates are not available in Remote Mode; broker sync runs on the server.",
-                })
-              : t("settings:remoteMode.settings.localDescription", {
-                  defaultValue:
-                    "Your data lives in this app's local database, exactly as before.",
-                })}
+            {t("settings:remoteMode.settings.remoteDescription", {
+              defaultValue:
+                "All data comes from your server. Connect login, device sync, and app updates are not available in Remote Mode; broker sync runs on the server.",
+            })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {isRemoteMode && baseUrl ? (
+          {baseUrl ? (
             <p className="font-mono text-sm break-all" data-testid="remote-server-url">
               {baseUrl}
             </p>
@@ -101,13 +97,9 @@ export default function RemoteModeSettingsPage() {
             disabled={busy}
             onClick={handleDisconnect}
           >
-            {isRemoteMode
-              ? t("settings:remoteMode.settings.disconnect", {
-                  defaultValue: "Disconnect from this server",
-                })
-              : t("settings:remoteMode.settings.connectServer", {
-                  defaultValue: "Connect to a server",
-                })}
+            {t("settings:remoteMode.settings.disconnect", {
+              defaultValue: "Disconnect from this server",
+            })}
           </Button>
           <p className="text-muted-foreground text-xs">
             {t("settings:remoteMode.settings.disconnectNote", {

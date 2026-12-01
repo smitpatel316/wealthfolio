@@ -202,7 +202,8 @@ pub(crate) fn cors_layer(config: &Config) -> anyhow::Result<CorsLayer> {
             .allow_origin(Any)
             .allow_methods(allowed_methods())
             .allow_headers(allowed_headers())
-            .expose_headers(exposed_headers()))
+            .expose_headers(exposed_headers())
+            .max_age(std::time::Duration::from_secs(600)))
     } else {
         let origins = config
             .cors_allow
@@ -215,7 +216,8 @@ pub(crate) fn cors_layer(config: &Config) -> anyhow::Result<CorsLayer> {
             .allow_credentials(true)
             .allow_methods(allowed_methods())
             .allow_headers(allowed_headers())
-            .expose_headers(exposed_headers()))
+            .expose_headers(exposed_headers())
+            .max_age(std::time::Duration::from_secs(600)))
     }
 }
 

@@ -171,6 +171,36 @@ export interface RemoteServerProbe {
   oidcEnabled: boolean;
 }
 
+/** Per-probe budget. Each probe fetch gets its own timeout: the previous
+ * single `AbortSignal.timeout` was shared, so a slow healthz could leave
+ * auth/status with ~nothing left. */
+const PROBE_TIMEOUT_MS = 10_000;
+
+/**
+ * A signal for one probe fetch: the caller's signal (if any) for
+ * cancellation plus a fresh timeout. Built with an AbortController instead
+ * of `AbortSignal.any`, which is newer than some supported browser runtimes
+ * (same pattern as the backup export in `adapters/web/settings.ts`).
+ */
+function probeSignal(caller?: AbortSignal): { signal: AbortSignal; cleanup: () => void } {
+  if (!caller) {
+    return { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS), cleanup: () => undefined };
+  }
+  const controller = new AbortController();
+  const cancel = () => controller.abort(caller.reason);
+  caller.addEventListener("abort", cancel, { once: true });
+  if (caller.aborted) cancel();
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("Server probe timed out", "TimeoutError")),
+    PROBE_TIMEOUT_MS,
+  );
+  const cleanup = () => {
+    clearTimeout(timer);
+    caller.removeEventListener("abort", cancel);
+  };
+  return { signal: controller.signal, cleanup };
+}
+
 /**
  * Validate a candidate server origin before it is stored: `GET /healthz`
  * must answer, then `GET /auth/status` must return the Wealthfolio auth
@@ -182,27 +212,32 @@ export async function validateRemoteServer(
   baseUrl: string,
   signal?: AbortSignal,
 ): Promise<RemoteServerProbe> {
-  const timeout = signal ?? AbortSignal.timeout(10_000);
   let health: Response;
+  const healthProbe = probeSignal(signal);
   try {
     health = await fetch(`${baseUrl}/api/v1/healthz`, {
       credentials: "omit",
-      signal: timeout,
+      signal: healthProbe.signal,
     });
   } catch {
     throw new Error("Could not reach that server. Check the address and your connection.");
+  } finally {
+    healthProbe.cleanup();
   }
   if (!health.ok) {
     throw new Error("That server did not answer as a Wealthfolio server.");
   }
   let status: Response;
+  const statusProbe = probeSignal(signal);
   try {
     status = await fetch(`${baseUrl}/api/v1/auth/status`, {
       credentials: "omit",
-      signal: timeout,
+      signal: statusProbe.signal,
     });
   } catch {
     throw new Error("Could not reach that server. Check the address and your connection.");
+  } finally {
+    statusProbe.cleanup();
   }
   if (!status.ok) {
     throw new Error("That server did not answer as a Wealthfolio server.");
